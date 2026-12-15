@@ -201,7 +201,7 @@ class XRPBlocksApp {
       this._showToast('Failed to load Python generator module', 'error');
       return;
     }
-    
+
     this._pythonGenerator = pythonModule.pythonGenerator;
 
     // Register XRP-specific generators
@@ -216,23 +216,34 @@ class XRPBlocksApp {
     if (!this.workspace || !this._pythonGenerator) return '';
 
     try {
-      // Find the start block
+      this._pythonGenerator.init(this.workspace);
+
+      // Generate procedure definitions from top-level function blocks
+      // (their generators return null and populate generator.definitions_)
+      const topBlocks = this.workspace.getTopBlocks(true);
+      for (const block of topBlocks) {
+        if (block.type === 'procedures_defnoreturn' || block.type === 'procedures_defreturn') {
+          this._pythonGenerator.blockToCode(block);
+        }
+      }
+
+      // Generate main program code starting from the xrp_start block
       const startBlocks = this.workspace.getBlocksByType('xrp_start', false);
       let code = '';
-      
+
       if (startBlocks.length > 0) {
-        // Generate code starting from the xrp_start block
-        const startBlock = startBlocks[0];
-        this._pythonGenerator.init(this.workspace);
-        code = this._pythonGenerator.blockToCode(startBlock);
-        code = this._pythonGenerator.finish(code);
+        code = this._pythonGenerator.blockToCode(startBlocks[0]);
       }
+
+      code = this._pythonGenerator.finish(code);
 
       // Prepend selective imports if we generated any actual code
       if (code.trim()) {
         const cleaned = code.replace(/^\n+/, '').replace(/\n+$/, '');
         const importLine = this._buildImportLine(cleaned);
         code = importLine + '\n\n' + cleaned;
+      } else {
+        code = '';
       }
 
       this.pythonPanel?.update(code);
@@ -362,7 +373,7 @@ class XRPBlocksApp {
 
     // Check transport support — disable connect button if neither is available
     const usbOk = XRPSerial.isSupported();
-    const btOk  = XRPBluetooth.isSupported();
+    const btOk = XRPBluetooth.isSupported();
     if (!usbOk && !btOk) {
       const connectBtn = document.getElementById('btn-connect');
       if (connectBtn) connectBtn.disabled = true;
@@ -412,7 +423,7 @@ class XRPBlocksApp {
   _toggleBottomPanel() {
     const panel = document.querySelector('.bottom-panel');
     const isCollapsed = panel.classList.contains('collapsed');
-    
+
     if (isCollapsed) {
       // If closed, default to opening the python tab
       this._setPanelState(true, 'python');
@@ -712,11 +723,11 @@ class XRPBlocksApp {
   _disableOrphans() {
     const validRoots = ['xrp_start', 'procedures_defnoreturn', 'procedures_defreturn'];
     const topBlocks = this.workspace.getTopBlocks();
-    
+
     for (const block of topBlocks) {
       if (validRoots.includes(block.type)) {
         if (!block.isEnabled()) block.setDisabledReason(false, 'orphan');
-        
+
         // Ensure all children are enabled
         const descendants = block.getDescendants(false);
         for (const desc of descendants) {
